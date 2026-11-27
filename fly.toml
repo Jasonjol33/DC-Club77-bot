@@ -4,7 +4,19 @@ primary_region = "fra"
 
 [build]
 
-# Der Bot ist ein reiner Worker (kein Webserver) -> kein [http_service]
+# Bot und Feedback-Webportal laufen gemeinsam; Webportal auf Port 8080
+[http_service]
+  internal_port = 8080
+  force_https = true
+  auto_stop_machines = false
+  auto_start_machines = true
+  min_machines_running = 1
+  processes = ["app"]
+
+[mounts]
+  source = "club77_data"
+  destination = "/data"
+
 [processes]
   app = "node index.js"
 

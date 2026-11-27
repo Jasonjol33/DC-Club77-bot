@@ -1,18 +1,33 @@
 require('dotenv').config();
+const { setupFeedback } = require('./feedback');
+const { setupPanel } = require('./panel');
 const {
-  Client, GatewayIntentBits, EmbedBuilder, SlashCommandBuilder, REST, Routes,
+  Client, GatewayIntentBits, EmbedBuilder, SlashCommandBuilder, Routes,
   PermissionFlagsBits, MessageFlags, ActionRowBuilder, ButtonBuilder, ButtonStyle,
   StringSelectMenuBuilder, ActivityType, Events, ChannelType,
+  ModalBuilder, TextInputBuilder, TextInputStyle, AttachmentBuilder,
 } = require('discord.js');
 
 const {
-  TOKEN, CLIENT_ID, GUILD_ID,
+  CLIENT_ID, GUILD_ID,
   LOG_CHANNEL_ID, URLAUB_CHANNEL_ID, TICKET_CHANNEL_ID, EVENT_CHANNEL_ID,
   STAFF_ROLE_IDS = '', BANNER_URL, LOGO_URL,
   DM_ENABLED = 'true',
   EINNAHMEN_CHANNEL_ID, EINNAHMEN_KEYWORD = 'Gesamt', EINNAHMEN_WAEHRUNG = '$',
   MESSAGE_CONTENT_INTENT = 'false',
 } = process.env;
+
+// Token: akzeptiert TOKEN, DISCORD_TOKEN oder BOT_TOKEN (Anführungszeichen/Leerzeichen werden entfernt)
+const TOKEN = (process.env.TOKEN || process.env.DISCORD_TOKEN || process.env.BOT_TOKEN || '')
+  .trim().replace(/^["']|["']$/g, '');
+
+// Pflicht-Variablen früh prüfen, mit klarer Meldung im Log
+const missing = [['TOKEN (oder DISCORD_TOKEN)', TOKEN], ['CLIENT_ID', CLIENT_ID], ['GUILD_ID', GUILD_ID]]
+  .filter(([, v]) => !v).map(([n]) => n);
+if (missing.length) {
+  console.error(`❌ Fehlende Umgebungsvariablen: ${missing.join(', ')}`);
+  process.exit(1);
+}
 
 const STAFF = STAFF_ROLE_IDS.split(',').map((s) => s.trim()).filter(Boolean);
 const SERVER = 'Club 77';
@@ -67,6 +82,10 @@ const EVENTS = {
     desc: 'O\'zapft is! 🥨\nDirndl, Lederhosen und ein kühles Bier – feiert mit uns das Oktoberfest.',
     info: ['🍺 Frisch gezapftes Bier', '🥨 Brezn & Spezialitäten', '👗 Tracht erwünscht', '🎶 Zünftige Musik'],
   },
+  eigenes: {
+    // Platzhalter: Titel/Text/Highlights werden per Formular selbst geschrieben
+    label: 'Eigenes Event (selbst schreiben)', emoji: '✍️', color: C.purple, title: '', desc: '', info: [],
+  },
   sonstiges: {
     label: 'Sonstiges', emoji: '🎉', color: C.purple, title: 'Besonderes Event',
     desc: 'Wir laden euch zu einem besonderen Event ein! 🎊\nSeid dabei und verbringt mit uns eine tolle Zeit.',
@@ -115,12 +134,25 @@ const commands = [
     .addRoleOption((o) => roleOpt(o, 'position', 'Position')),
 
   new SlashCommandBuilder().setName('event')
-    .setDescription('Ein Event ankündigen (Halloween, Weihnachten, Ostern, …)')
+    .setDescription('Ein Event ankündigen (Vorlage nutzen, bearbeiten oder komplett selbst schreiben – mit Bild)')
     .addStringOption((o) => o.setName('art').setDescription('Welches Event?').setRequired(true)
       .addChoices(...Object.entries(EVENTS).map(([value, ev]) => ({ name: `${ev.emoji} ${ev.label}`, value }))))
     .addStringOption((o) => o.setName('termin').setDescription('Datum/Uhrzeit (z.B. 31.10.2026 20:00)'))
     .addStringOption((o) => o.setName('ort').setDescription('Wo findet das Event statt?'))
-    .addRoleOption((o) => o.setName('ping').setDescription('Rolle, die benachrichtigt werden soll')),
+    .addRoleOption((o) => o.setName('ping').setDescription('Rolle, die benachrichtigt werden soll'))
+    .addStringOption((o) => o.setName('hinweis').setDescription('Eigener Hinweis-Text (ersetzt den Standard-Hinweis)').setMaxLength(1000))
+    .addBooleanOption((o) => o.setName('bearbeiten').setDescription('Ja = Titel, Text, Highlights & Hinweis der Vorlage in einem Formular bearbeiten'))
+    .addAttachmentOption((o) => o.setName('bild').setDescription('Bild, das in der Ankündigung angezeigt wird')),
+
+  new SlashCommandBuilder().setName('feedback')
+    .setDescription('Feedback abgeben (Standard) oder die Community nach Feedback fragen (Anfrage)')
+    .addStringOption((o) => o.setName('modus').setDescription('Was möchtest du tun?').setRequired(true)
+      .addChoices(
+        { name: '📝 Standard – nur den Link zum Formular senden', value: 'standard' },
+        { name: '📣 Anfrage – nach Feedback fragen (mit Link zum Formular)', value: 'anfrage' },
+      ))
+    .addRoleOption((o) => o.setName('ping').setDescription('Nur bei Anfrage: Rolle, die benachrichtigt werden soll'))
+    .addStringOption((o) => o.setName('nachricht').setDescription('Nur bei Anfrage: eigener Text (ersetzt den Standardtext)').setMaxLength(1500)),
 
   new SlashCommandBuilder().setName('gespreach')
     .setDescription('Einen Bewerber zu einem Gespräch einladen')
@@ -157,7 +189,7 @@ const commands = [
     .addUserOption((o) => userOpt(o, 'Bewerber')),
 ];
 
-const PUBLIC_COMMANDS = ['urlaub', 'ticket', 'commands'];
+const PUBLIC_COMMANDS = ['urlaub', 'ticket', 'commands', 'feedback'];
 const NEEDS_MEMBER = ['einstellen', 'rankup', 'degradieren', 'kuendigen', 'addjob'];
 
 // ───────────────────────── Helfer ─────────────────────────
@@ -169,6 +201,14 @@ const client = new Client({
     ...(USE_MESSAGE_CONTENT ? [GatewayIntentBits.MessageContent] : []),
   ],
 });
+
+// Fehler des Clients loggen, statt den Prozess abstürzen zu lassen
+client.on('error', (err) => console.error('Client-Fehler:', err));
+process.on('unhandledRejection', (err) => console.error('Unhandled Rejection:', err));
+
+// Web-Panel (/panel): alle Befehle im Browser ausführen. Die Abhängigkeiten werden erst beim Aufruf gelesen.
+const panelRoute = setupPanel(client, () => ({ commands, handlers, EVENTS, postEvent, DEFAULT_HINWEIS }));
+const feedbackPortal = setupFeedback(client, panelRoute);
 
 const parseIds = (s = '') => s.split(',').map((x) => x.trim()).filter(Boolean);
 
@@ -407,7 +447,7 @@ const CATS = {
   bewerber: { label: 'Bewerber', emoji: '📝', desc: 'Gespräch, Lizenz, Visum', cmds: ['gespreach', 'lizens', 'visum'] },
   finanzen: { label: 'Finanzen', emoji: '💰', desc: 'Einnahmen auswerten', cmds: ['einnahmen'] },
   events: { label: 'Events', emoji: '🎉', desc: 'Halloween, Weihnachten, Ostern …', cmds: ['event'] },
-  allgemein: { label: 'Allgemein', emoji: '🌐', desc: 'Urlaub, Ticket, Hilfe', cmds: ['urlaub', 'ticket', 'commands'] },
+  allgemein: { label: 'Allgemein', emoji: '🌐', desc: 'Urlaub, Ticket, Feedback, Hilfe', cmds: ['urlaub', 'ticket', 'feedback', 'commands'] },
 };
 
 function helpEmbed(i, cat = 'all') {
@@ -432,7 +472,96 @@ const helpRow = (selected = 'all') => new ActionRowBuilder().addComponents(
 );
 
 // ───────────────────────── Befehls-Handler ─────────────────────────
+// Zwischenspeicher: Termin/Ort/Ping, solange das Formular für ein eigenes Event offen ist
+const pendingEvents = new Map();
+
+// Baut die Event-Ankündigung und sendet sie (wird von Vorlagen UND eigenem Event genutzt)
+const DEFAULT_HINWEIS = 'Wir freuen uns auf euch – kommt vorbei und bringt gute Laune mit!';
+
+async function postEvent(i, ev, { termin, ort, pingId, hinweis, bild }) {
+  const fields = [F('👔 Veranstalter', `${i.user}`), F('🎟️ Art', `${ev.emoji} ${ev.label}`)];
+  if (termin) fields.push(F('🗓️ Termin', termin, false));
+  if (ort) fields.push(F('📍 Ort', ort, false));
+  if (ev.info.length) fields.push(F('📋 Highlights', ev.info.map((x) => `> ${x}`).join('\n').slice(0, 1024), false));
+  const hinweisText = (hinweis && hinweis.trim()) || DEFAULT_HINWEIS;
+  fields.push(F('💬 Hinweis', hinweisText.split('\n').map((x) => `> ${x}`).join('\n').slice(0, 1024), false));
+
+  const e = mk(i, { icon: ev.emoji, title: ev.title, color: ev.color, desc: ev.desc, fields });
+  e.setAuthor({ name: `${SERVER} • Events`, iconURL: logo(i.guild) });
+  e.setThumbnail(null);
+
+  const files = [];
+  if (bild) {
+    // Bild neu hochladen, damit es dauerhaft an der Nachricht hängt
+    try {
+      const res = await fetch(bild.url);
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const ext = (bild.contentType || '').split('/')[1]?.split(';')[0] || 'png';
+      const name = `event-bild.${ext}`;
+      files.push(new AttachmentBuilder(Buffer.from(await res.arrayBuffer()), { name }));
+      e.setImage(`attachment://${name}`);
+    } catch (err) {
+      console.warn('Event-Bild konnte nicht geladen werden:', err.message);
+      e.setImage(bild.url);
+    }
+  }
+
+  const payload = {
+    content: pingId ? `<@&${pingId}>` : undefined,
+    embeds: [e],
+    files,
+    allowedMentions: pingId ? { roles: [pingId] } : { parse: [] },
+  };
+  const ch = EVENT_CHANNEL_ID ? await i.guild.channels.fetch(EVENT_CHANNEL_ID).catch(() => null) : null;
+  if (ch && ch.isTextBased()) {
+    const msg = await ch.send(payload);
+    await msg.react(ev.emoji).catch(() => {});
+    return i.reply(ephemeral(`✅ Event angekündigt – <#${ch.id}>.`));
+  }
+  return i.reply(payload);
+}
+
 const handlers = {
+  async feedback(i) {
+    const modus = i.options.getString('modus') || 'standard';
+
+    // Standard: nur der persönliche Link zum Formular (nur für den Ausführenden sichtbar)
+    if (modus === 'standard') {
+      const url = feedbackPortal.createLink(i);
+      if (!url) return i.reply(ephemeral('❌ Das Feedbackportal ist noch nicht vollständig konfiguriert. Bitte informiere die Leitung.'));
+      const row = new ActionRowBuilder().addComponents(
+        new ButtonBuilder().setLabel('Feedback / Vorschlag abgeben').setEmoji('💬').setStyle(ButtonStyle.Link).setURL(url),
+      );
+      return i.reply({ content: '💜 **Deine Meinung ist uns wichtig!**\nÜber den folgenden Link kannst du Feedback, Vorschläge oder beides einreichen – auch mit Bildern. Nach dem Absenden erhältst du einen persönlichen Nachrichtenverlauf.', components: [row], flags: MessageFlags.Ephemeral });
+    }
+
+    // Anfrage: öffentliche Nachricht, die alle um Feedback bittet (nur für Berechtigte)
+    if (!i.viaPanel && !canUse('feedbackanfrage', i.member)) { // Web-Panel: Admin-Login gilt als Berechtigung
+      return i.reply(ephemeral('❌ Für die Feedback-Anfrage hast du keine Berechtigung. Den Standard-Link kannst du aber jederzeit nutzen.'));
+    }
+    if (!feedbackPortal.createLink(i)) {
+      return i.reply(ephemeral('❌ Das Feedbackportal ist noch nicht vollständig konfiguriert (FEEDBACK_BASE_URL / FEEDBACK_SECRET).'));
+    }
+    const ping = i.options.getRole('ping');
+    const text = i.options.getString('nachricht')
+      || 'Wir möchten **Club 77** gemeinsam mit euch weiterentwickeln! 💜\nSagt uns, was euch gefällt, was wir besser machen können oder welche Ideen ihr habt.\n\nKlickt auf den Button unten – ihr erhaltet euren **persönlichen Link** zum Formular. Bilder könnt ihr auch anhängen.';
+    const e = mk(i, {
+      icon: '📣', title: 'Wir brauchen euer Feedback!', color: C.purple, desc: text,
+      fields: [F('📝 So geht\'s', '> Button klicken → Formular ausfüllen → absenden', false)],
+    });
+    const row = new ActionRowBuilder().addComponents(
+      new ButtonBuilder().setCustomId('fb:open').setLabel('Zum Feedback-Formular').setEmoji('💬').setStyle(ButtonStyle.Primary),
+    );
+    const payload = {
+      content: ping ? `<@&${ping.id}>` : undefined,
+      embeds: [e],
+      components: [row],
+      allowedMentions: ping ? { roles: [ping.id] } : { parse: [] },
+    };
+    await i.channel.send(payload);
+    return i.reply(ephemeral('✅ Feedback-Anfrage wurde in diesem Channel gepostet.'));
+  },
+
   async abwesend(i) {
     const user = i.options.getUser('user');
     const e = mk(i, {
@@ -564,36 +693,52 @@ const handlers = {
   },
 
   async event(i) {
-    const ev = EVENTS[i.options.getString('art')];
+    const art = i.options.getString('art');
     const termin = i.options.getString('termin');
     const ort = i.options.getString('ort');
     const ping = i.options.getRole('ping');
-
-    const fields = [F('👔 Veranstalter', `${i.user}`), F('🎟️ Art', `${ev.emoji} ${ev.label}`)];
-    if (termin) fields.push(F('🗓️ Termin', termin, false));
-    if (ort) fields.push(F('📍 Ort', ort, false));
-    fields.push(F('📋 Highlights', ev.info.map((x) => `> ${x}`).join('\n'), false));
-    fields.push(F('💬 Hinweis', '> Wir freuen uns auf euch – kommt vorbei und bringt gute Laune mit!', false));
-
-    const e = mk(i, {
-      icon: ev.emoji, title: ev.title, color: ev.color,
-      desc: ev.desc, fields,
-    });
-    e.setAuthor({ name: `${SERVER} • Events`, iconURL: logo(i.guild) });
-    e.setThumbnail(null);
-
-    const payload = {
-      content: ping ? `${ping}` : undefined,
-      embeds: [e],
-      allowedMentions: ping ? { roles: [ping.id] } : { parse: [] },
-    };
-    const ch = EVENT_CHANNEL_ID ? await i.guild.channels.fetch(EVENT_CHANNEL_ID).catch(() => null) : null;
-    if (ch && ch.isTextBased()) {
-      const msg = await ch.send(payload);
-      await msg.react(ev.emoji).catch(() => {});
-      return i.reply(ephemeral(`✅ Event angekündigt – <#${ch.id}>.`));
+    const hinweis = i.options.getString('hinweis');
+    const bearbeiten = i.options.getBoolean('bearbeiten');
+    const att = i.options.getAttachment('bild');
+    if (att && !(att.contentType || '').startsWith('image/')) {
+      return i.reply(ephemeral('❌ Bitte lade eine Bilddatei hoch (PNG, JPG, GIF oder WEBP).'));
     }
-    return i.reply(payload);
+    const bild = att ? { url: att.url, contentType: att.contentType } : null;
+    const base = { termin, ort, pingId: ping?.id ?? null, hinweis, bild };
+    const tpl = EVENTS[art];
+
+    // Formular: eigenes Event ODER Vorlage soll bearbeitet werden (alles vorausgefüllt)
+    if (art === 'eigenes' || bearbeiten) {
+      const id = `evt_${i.id}`;
+      pendingEvents.set(id, { ...base, art });
+      setTimeout(() => pendingEvents.delete(id), 15 * 60 * 1000).unref();
+
+      const input = (customId, label, style, { placeholder, value, max = 100, required = true } = {}) => {
+        const t = new TextInputBuilder().setCustomId(customId).setLabel(label).setStyle(style)
+          .setRequired(required).setMaxLength(max);
+        if (placeholder) t.setPlaceholder(placeholder);
+        if (value) t.setValue(value.slice(0, max));
+        return new ActionRowBuilder().addComponents(t);
+      };
+
+      const modal = new ModalBuilder().setCustomId(id)
+        .setTitle(art === 'eigenes' ? 'Eigenes Event schreiben' : `${tpl.label} bearbeiten`)
+        .addComponents(
+          input('titel', 'Titel', TextInputStyle.Short,
+            { placeholder: 'z.B. Poker-Abend', value: tpl.title, max: 100 }),
+          input('emoji', 'Emoji (optional)', TextInputStyle.Short,
+            { placeholder: '🎉', value: art === 'eigenes' ? '' : tpl.emoji, max: 8, required: false }),
+          input('beschreibung', 'Beschreibung / Text', TextInputStyle.Paragraph,
+            { placeholder: 'Schreibe hier deinen Ankündigungstext …', value: tpl.desc, max: 2000 }),
+          input('highlights', 'Highlights (eine pro Zeile, optional)', TextInputStyle.Paragraph,
+            { placeholder: '🎰 Casino-Tische\n🍹 Cocktails\n🎶 Live-DJ', value: tpl.info.join('\n'), max: 800, required: false }),
+          input('hinweis', 'Hinweis', TextInputStyle.Paragraph,
+            { value: hinweis || DEFAULT_HINWEIS, max: 1000, required: false }),
+        );
+      return i.showModal(modal);
+    }
+
+    return postEvent(i, tpl, base);
   },
 
   async gespreach(i) {
@@ -740,6 +885,16 @@ async function onButton(i) {
     return setStatus(i, yes ? `✅ Zugesagt von ${i.user}` : `❌ Abgesagt von ${i.user}`, yes ? C.green : C.red);
   }
 
+  // Button unter der Feedback-Anfrage: jeder bekommt seinen eigenen, persönlichen Link
+  if (kind === 'fb' && action === 'open') {
+    const url = feedbackPortal.createLink(i);
+    if (!url) return i.reply(ephemeral('❌ Das Feedbackportal ist noch nicht vollständig konfiguriert. Bitte informiere die Leitung.'));
+    const row = new ActionRowBuilder().addComponents(
+      new ButtonBuilder().setLabel('Feedback / Vorschlag abgeben').setEmoji('💬').setStyle(ButtonStyle.Link).setURL(url),
+    );
+    return i.reply({ content: '💜 **Danke, dass du uns helfen möchtest!**\nHier ist dein persönlicher Link zum Formular (2 Stunden gültig):', components: [row], flags: MessageFlags.Ephemeral });
+  }
+
   if (kind === 'urlaub') {
     if (!canManageUrlaub(i.member)) {
       return i.reply(ephemeral('❌ Du darfst Urlaubsanträge nicht bearbeiten.'));
@@ -750,15 +905,21 @@ async function onButton(i) {
 
 // ───────────────────────── Start ─────────────────────────
 client.once(Events.ClientReady, async () => {
-  const rest = new REST({ version: '10' }).setToken(TOKEN);
-  await rest.put(Routes.applicationGuildCommands(CLIENT_ID, GUILD_ID), {
-    body: commands.map((c) => c.toJSON()),
-  });
+  // client.rest nutzt automatisch das Token vom Login – kein extra setToken nötig.
+  // Fehler hier dürfen den Bot nicht abstürzen lassen.
+  try {
+    await client.rest.put(Routes.applicationGuildCommands(CLIENT_ID, GUILD_ID), {
+      body: commands.map((c) => c.toJSON()),
+    });
+    console.log(`✅ ${commands.length} Befehle registriert.`);
+  } catch (err) {
+    console.error('❌ Command-Registrierung fehlgeschlagen (CLIENT_ID / GUILD_ID / Bot-Einladung prüfen):', err);
+  }
   client.user.setPresence({
     activities: [{ name: `${SERVER} Verwaltung`, type: ActivityType.Watching }],
     status: 'online',
   });
-  console.log(`✅ Eingeloggt als ${client.user.tag} – ${commands.length} Befehle registriert.`);
+  console.log(`✅ Eingeloggt als ${client.user.tag}`);
 });
 
 client.on('interactionCreate', async (i) => {
@@ -771,6 +932,28 @@ client.on('interactionCreate', async (i) => {
         return i.reply(ephemeral('❌ Diese Person ist nicht auf dem Server.'));
       }
       return await handlers[i.commandName](i);
+    }
+    if (i.isModalSubmit() && i.customId.startsWith('evt_')) {
+      if (!canUse('event', i.member)) return i.reply(ephemeral('❌ Dafür hast du keine Berechtigung.'));
+      const data = pendingEvents.get(i.customId);
+      if (!data) return i.reply(ephemeral('⌛ Das Formular ist abgelaufen – bitte /event noch einmal ausführen.'));
+      pendingEvents.delete(i.customId);
+      const hinweis = i.fields.getTextInputValue('hinweis').trim() || null;
+      const titel = i.fields.getTextInputValue('titel').trim();
+      const emoji = i.fields.getTextInputValue('emoji').trim();
+      const desc = i.fields.getTextInputValue('beschreibung').trim();
+      const info = i.fields.getTextInputValue('highlights').split('\n').map((x) => x.trim()).filter(Boolean).slice(0, 10);
+      const tpl = EVENTS[data.art];
+      const isOwn = data.art === 'eigenes';
+      const ev = {
+        label: isOwn ? 'Eigenes Event' : tpl.label,
+        emoji: emoji || (isOwn ? '🎉' : tpl.emoji),
+        color: tpl.color,
+        title: titel,
+        desc,
+        info,
+      };
+      return await postEvent(i, ev, { ...data, hinweis });
     }
     if (i.isButton()) return await onButton(i);
     if (i.isStringSelectMenu() && i.customId === 'help') {

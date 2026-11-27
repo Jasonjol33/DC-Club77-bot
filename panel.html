@@ -1,0 +1,257 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Club 77 · Bot-Zentrale</title>
+<style>
+:root{color-scheme:dark;--bg:#0d0b14;--panel:#171421;--line:#30283f;--text:#f5f1ff;--muted:#aaa0bb;--purple:#a879ff;--purple2:#8050d9;--green:#42c98a;--red:#ff6d78}
+*{box-sizing:border-box}
+body{margin:0;background:radial-gradient(ellipse at 10% 0%,#28183f 0,transparent 38%),var(--bg);color:var(--text);font:15px/1.55 system-ui,-apple-system,Segoe UI,sans-serif}
+.wrap{width:min(1280px,calc(100% - 32px));margin:32px auto}
+header{display:flex;align-items:center;gap:16px;margin-bottom:22px;flex-wrap:wrap}
+.mark{width:54px;height:54px;border-radius:17px;background:linear-gradient(145deg,#bd9aff,#7040c5);display:grid;place-items:center;font-weight:900;font-size:21px;color:#fff;box-shadow:0 8px 28px #9b59ff33;flex-shrink:0}
+header small{letter-spacing:2px;font-size:10px;font-weight:800;color:var(--muted)}
+h1{font-size:clamp(22px,4vw,32px);margin:0;line-height:1.2}
+.right{margin-left:auto;display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.who{font-size:13px;color:var(--muted)} .who b{color:var(--text)}
+.btn{border:0;border-radius:10px;padding:11px 16px;font:700 14px system-ui;cursor:pointer;text-decoration:none;display:inline-block}
+.primary{background:linear-gradient(135deg,#a879ff,#8050d9);color:#fff}
+.primary:disabled{opacity:.55;cursor:wait}
+.ghost{background:#282333;color:var(--text);border:1px solid var(--line)}
+.layout{display:grid;grid-template-columns:290px 1fr;gap:16px;align-items:start}
+.panel{background:#171421ef;border:1px solid var(--line);border-radius:18px;padding:22px;box-shadow:0 18px 60px #0003}
+.side{padding:12px;position:sticky;top:16px;max-height:calc(100vh - 32px);overflow:auto}
+.side input{width:100%;margin-bottom:8px}
+.cmd{display:flex;gap:11px;align-items:center;width:100%;text-align:left;background:transparent;border:1px solid transparent;color:var(--text);padding:10px;border-radius:11px;cursor:pointer;font:inherit}
+.cmd:hover,.cmd.on{background:#282136;border-color:#63468e}
+.cmd .ic{font-size:20px;width:26px;text-align:center}
+.cmd b{display:block;font-size:14px}
+.cmd span.d{display:block;font-size:11.5px;color:var(--muted);line-height:1.3}
+label.f{display:block;font-weight:650;margin:16px 0 6px;font-size:14px}
+label.f em{color:var(--red);font-style:normal}
+.hint{color:var(--muted);font-size:12px;font-weight:400}
+input[type=text],input[type=number],select,textarea{width:100%;background:#0f0d17;border:1px solid #3b334a;border-radius:11px;padding:11px 12px;color:var(--text);font:inherit;outline:none}
+textarea{resize:vertical;min-height:90px}
+input:focus,select:focus,textarea:focus{border-color:var(--purple)}
+input[type=file]{width:100%;padding:11px;border:1px dashed #55466d;border-radius:10px;color:var(--muted)}
+.chk{display:flex;align-items:center;gap:10px;margin-top:16px;font-weight:650}
+.chk input{width:18px;height:18px;accent-color:#a879ff}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:0 14px}
+.sep{border:0;border-top:1px solid var(--line);margin:22px 0 4px}
+.title{display:flex;align-items:center;gap:12px;margin-bottom:4px}
+.title .ic{font-size:30px}
+.title h2{margin:0;font-size:24px}
+.desc{color:var(--muted);margin:2px 0 6px}
+.err{background:#4a202c;border:1px solid #763342;color:#ffb4bb;border-radius:12px;padding:12px 14px;margin-top:16px;white-space:pre-wrap}
+.warn{background:#493b20;border:1px solid #7a6429;color:#ffd77d;border-radius:12px;padding:12px 14px;margin-bottom:14px}
+.ok{color:var(--green);font-weight:700;margin:18px 0 8px}
+.res{margin-top:14px}
+.tag{display:inline-block;font-size:11px;font-weight:800;border-radius:20px;padding:3px 10px;margin-bottom:8px;background:#173e31;color:#80e2b1}
+.tag.priv{background:#27374b;color:#a5caff}
+.msg{background:#2b2d31;border-radius:10px;padding:12px 14px;color:#dbdee1;font-size:14px}
+.msg .content{margin-bottom:8px;white-space:pre-wrap}
+.embed{border-left:4px solid var(--purple);background:#1e1f22;border-radius:6px;padding:10px 14px;margin-top:6px;max-width:560px}
+.embed .au{font-size:12px;font-weight:700;margin-bottom:4px}
+.embed .ti{font-weight:800;font-size:15px;margin-bottom:4px}
+.embed .de{white-space:pre-wrap;font-size:14px}
+.fields{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:8px}
+.fld.full{grid-column:1/-1}
+.fld b{display:block;font-size:12.5px}
+.fld div{font-size:13.5px;white-space:pre-wrap}
+.q{border-left:3px solid #4e5058;padding-left:8px;display:block}
+.links{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+.links a,.links span{background:#4e5058;color:#fff;text-decoration:none;border-radius:6px;padding:6px 12px;font-size:13px;font-weight:600}
+.links span{background:#5865f2}
+.empty{color:var(--muted);text-align:center;padding:50px 10px}
+.tpl{display:flex;gap:6px;flex-wrap:wrap}
+@media(max-width:900px){.layout{grid-template-columns:1fr}.side{position:static;max-height:260px}.grid2{grid-template-columns:1fr}.fields{grid-template-columns:1fr 1fr}}
+</style>
+</head>
+<body>
+<main class="wrap">
+  <header>
+    <div class="mark">77</div>
+    <div><small>CLUB 77 · LEITUNG</small><h1>Bot-Zentrale</h1></div>
+    <div class="right">
+      <span class="who" id="who"></span>
+      <a class="btn ghost" href="/admin">📬 Feedback-Verwaltung</a>
+      <button class="btn ghost" id="logout">Abmelden</button>
+    </div>
+  </header>
+
+  <div class="layout">
+    <aside class="panel side">
+      <input type="text" id="filter" placeholder="Befehl suchen …">
+      <div id="list">Lade Befehle …</div>
+    </aside>
+    <section class="panel" id="main"><div class="empty">Wähle links einen Befehl aus.</div></section>
+  </div>
+</main>
+
+<script>
+const ICONS={abwesend:'⏰',addjob:'🧩',ausgang:'📨',degradieren:'📉',einnahmen:'💰',einstellen:'🎉',event:'🎪',feedback:'💬',gespreach:'🗣️',kuendigen:'🚪',lizens:'🔫',rankup:'📈',ticket:'🎫',urlaub:'🏖️',visum:'🛂'};
+const $=s=>document.querySelector(s);
+let meta=null,cur=null,files={};
+
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+
+async function api(url,opts){
+  const r=await fetch(url,opts);
+  let d={};try{d=await r.json()}catch{}
+  if(r.status===401){location.href='/admin/login?next=/panel';throw Error('Nicht angemeldet.')}
+  if(!r.ok)throw Error(d.error||'Fehler');
+  return d;
+}
+
+async function init(){
+  meta=await api('/api/panel/meta');
+  $('#who').innerHTML=meta.actor?'Handelt als <b>'+esc(meta.actor)+'</b>':'';
+  renderList();
+  if(meta.actorProblem){
+    $('#main').innerHTML='<div class="warn"><b>⚠️ Einrichtung nötig:</b> '+esc(meta.actorProblem)+'<br>Setze das Secret <code>PANEL_USER_ID</code> auf deine Discord-User-ID (Befehle werden in deinem Namen ausgeführt).</div><div class="empty">Danach diese Seite neu laden.</div>';
+  }
+}
+
+function renderList(){
+  const q=$('#filter').value.trim().toLowerCase();
+  const rows=meta.commands.filter(c=>!q||c.name.includes(q)||c.description.toLowerCase().includes(q));
+  $('#list').innerHTML=rows.map(c=>'<button class="cmd'+(cur&&cur.name===c.name?' on':'')+'" data-n="'+c.name+'"><span class="ic">'+(ICONS[c.name]||'⚙️')+'</span><span><b>/'+c.name+'</b><span class="d">'+esc(c.description)+'</span></span></button>').join('')||'<p class="hint">Nichts gefunden.</p>';
+  $('#list').querySelectorAll('.cmd').forEach(b=>b.onclick=()=>select(b.dataset.n));
+}
+$('#filter').oninput=()=>meta&&renderList();
+
+function select(name){
+  cur=meta.commands.find(c=>c.name===name);files={};
+  renderList();renderForm();
+  if(window.innerWidth<900)$('#main').scrollIntoView({behavior:'smooth'});
+}
+
+function optHtml(o){
+  const id='o_'+o.name,req=o.required?' <em>*</em>':'';
+  const head='<label class="f" for="'+id+'">'+esc(o.name)+req+' <span class="hint">– '+esc(o.description)+'</span></label>';
+  switch(o.type){
+    case 3:
+      if(o.choices)return head+'<select id="'+id+'" data-opt="'+o.name+'" data-t="3">'+(o.required?'':'<option value="">– keine Angabe –</option>')+o.choices.map(c=>'<option value="'+esc(c.value)+'">'+esc(c.name)+'</option>').join('')+'</select>';
+      if(cur.name==='event'&&o.name==='hinweis')return head+'<textarea id="'+id+'" data-opt="hinweis" data-t="3" maxlength="1000">'+esc(meta.defaultHinweis)+'</textarea>';
+      if((o.max_length||0)>150)return head+'<textarea id="'+id+'" data-opt="'+o.name+'" data-t="3" maxlength="'+o.max_length+'"></textarea>';
+      return head+'<input type="text" id="'+id+'" data-opt="'+o.name+'" data-t="3"'+(o.max_length?' maxlength="'+o.max_length+'"':'')+'>';
+    case 4:return head+'<input type="number" id="'+id+'" data-opt="'+o.name+'" data-t="4">';
+    case 5:return '<label class="chk"><input type="checkbox" id="'+id+'" data-opt="'+o.name+'" data-t="5"> '+esc(o.name)+' <span class="hint">– '+esc(o.description)+'</span></label>';
+    case 6:return head+'<input type="text" id="'+id+'" data-opt="'+o.name+'" data-t="6" list="dl_'+o.name+'" placeholder="Name suchen oder Discord-ID einfügen" autocomplete="off"><datalist id="dl_'+o.name+'"></datalist>';
+    case 7:return head+'<select id="'+id+'" data-opt="'+o.name+'" data-t="7">'+(o.required?'':'<option value="">– keine Angabe –</option>')+meta.channels.map(c=>'<option value="'+c.id+'"># '+esc(c.name)+'</option>').join('')+'</select>';
+    case 8:return head+'<select id="'+id+'" data-opt="'+o.name+'" data-t="8"><option value="">'+(o.required?'– Rolle wählen –':'– keine Angabe –')+'</option>'+meta.roles.map(r=>'<option value="'+r.id+'">'+esc(r.name)+'</option>').join('')+'</select>';
+    case 11:return head+'<input type="file" id="'+id+'" data-file="'+o.name+'" accept="image/*">';
+  }
+  return '';
+}
+
+function eventBlock(){
+  return '<hr class="sep"><p class="hint" style="margin:14px 0 0">✏️ Alles darunter ist frei bearbeitbar – die Vorlage füllt die Felder nur vor.</p>'
+   +'<div class="grid2"><div><label class="f" for="e_titel">Titel <em>*</em></label><input type="text" id="e_titel" maxlength="100"></div>'
+   +'<div><label class="f" for="e_emoji">Emoji</label><input type="text" id="e_emoji" maxlength="8" placeholder="🎉"></div></div>'
+   +'<label class="f" for="e_desc">Beschreibung / Text <em>*</em></label><textarea id="e_desc" maxlength="2000" rows="5"></textarea>'
+   +'<label class="f" for="e_info">Highlights <span class="hint">– eine pro Zeile, max. 10</span></label><textarea id="e_info" maxlength="800" rows="5" placeholder="🎰 Casino-Tische&#10;🍹 Cocktails"></textarea><hr class="sep">';
+}
+
+function fillEvent(){
+  const sel=$('#o_art');if(!sel||!$('#e_titel'))return;
+  const t=meta.events[sel.value];if(!t)return;
+  const own=sel.value==='eigenes';
+  $('#e_titel').value=own?'':t.title;
+  $('#e_emoji').value=own?'':t.emoji;
+  $('#e_desc').value=t.desc||'';
+  $('#e_info').value=(t.info||[]).join('\n');
+}
+
+function renderForm(){
+  const c=cur;
+  const opts=(c.options||[]).filter(o=>!(c.name==='event'&&o.name==='bearbeiten'));
+  let h='<div class="title"><span class="ic">'+(ICONS[c.name]||'⚙️')+'</span><h2>/'+c.name+'</h2></div><p class="desc">'+esc(c.description)+'</p><form id="form" autocomplete="off">';
+  for(const o of opts){
+    h+=optHtml(o);
+    if(c.name==='event'&&o.name==='art')h+=eventBlock();
+  }
+  const def=(c.name==='event'?meta.defaults.event:'')||meta.defaults.log||'';
+  h+='<hr class="sep"><label class="f" for="target">Ziel-Channel <span class="hint">– wird nur genutzt, wenn für diesen Befehl kein Standard-Channel in der .env hinterlegt ist</span></label><select id="target"><option value="">– Standard / keiner –</option>'
+    +meta.channels.map(x=>'<option value="'+x.id+'"'+(x.id===def?' selected':'')+'># '+esc(x.name)+'</option>').join('')+'</select>';
+  h+='<div style="margin-top:22px"><button class="btn primary" id="go" type="submit">▶ Befehl ausführen</button></div></form><div id="out"></div>';
+  $('#main').innerHTML=h;
+
+  if(c.name==='event'){$('#o_art').addEventListener('change',fillEvent);fillEvent()}
+  document.querySelectorAll('[data-file]').forEach(inp=>inp.onchange=async()=>{
+    const f=inp.files[0];delete files[inp.dataset.file];if(!f)return;
+    if(!f.type.startsWith('image/')){alert('Bitte nur Bilddateien wählen.');inp.value='';return}
+    if(f.size>8*1024*1024){alert('Die Datei darf höchstens 8 MB groß sein.');inp.value='';return}
+    files[inp.dataset.file]={name:f.name,type:f.type,data:await new Promise((ok,no)=>{const r=new FileReader();r.onload=()=>ok(r.result);r.onerror=no;r.readAsDataURL(f)})};
+  });
+  document.querySelectorAll('input[data-t="6"]').forEach(inp=>{
+    let t;inp.addEventListener('input',()=>{
+      clearTimeout(t);const q=inp.value.trim();
+      if(q.length<2||/\d{17,20}/.test(q))return;
+      t=setTimeout(async()=>{
+        try{
+          const d=await api('/api/panel/members?q='+encodeURIComponent(q));
+          $('#dl_'+inp.dataset.opt).innerHTML=d.items.map(m=>'<option value="'+esc(m.name+' · '+m.id)+'">@'+esc(m.username)+'</option>').join('');
+        }catch{}
+      },300);
+    });
+  });
+  $('#form').onsubmit=submit;
+}
+
+async function submit(e){
+  e.preventDefault();
+  const c=cur,btn=$('#go'),out=$('#out');
+  const options={};
+  document.querySelectorAll('[data-opt]').forEach(el=>{
+    const t=el.dataset.t;
+    if(t==='5')options[el.dataset.opt]=el.checked;
+    else if(el.value.trim()!=='')options[el.dataset.opt]=el.value.trim();
+  });
+  const body={command:c.name,options,attachments:files,target:$('#target').value};
+  if(c.name==='event')body.event={titel:$('#e_titel').value,emoji:$('#e_emoji').value,beschreibung:$('#e_desc').value,highlights:$('#e_info').value};
+  if(!confirm('/'+c.name+' jetzt wirklich ausführen?\n\nDie Nachricht bzw. Aktion wird sofort in Discord ausgeführt.'))return;
+  btn.disabled=true;btn.textContent='Wird ausgeführt …';out.innerHTML='';
+  try{
+    const d=await api('/api/panel/run',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+    out.innerHTML='<div class="ok">✅ Befehl wurde ausgeführt.</div>'+(d.results.length?d.results.map(renderResult).join(''):'<p class="hint">Keine sichtbare Antwort – die Aktion wurde ohne Nachricht durchgeführt.</p>');
+  }catch(err){out.innerHTML='<div class="err">❌ '+esc(err.message)+'</div>'}
+  btn.disabled=false;btn.textContent='▶ Befehl ausführen';
+  out.scrollIntoView({behavior:'smooth',block:'nearest'});
+}
+
+// ── Vorschau der Discord-Nachricht ──
+function md(s){
+  let t=esc(s);
+  t=t.replace(/&lt;@&amp;(\d+)&gt;/g,(m,id)=>'<b>@'+esc((meta.roles.find(r=>r.id===id)||{name:'Rolle'}).name)+'</b>')
+     .replace(/&lt;@!?(\d+)&gt;/g,'<b>@Mitglied</b>')
+     .replace(/&lt;#(\d+)&gt;/g,(m,id)=>'<b>#'+esc((meta.channels.find(c=>c.id===id)||{name:'channel'}).name)+'</b>')
+     .replace(/&lt;t:(\d+):([a-zA-Z])&gt;/g,(m,ts,f)=>{const d=new Date(+ts*1000);return f==='R'?'gerade eben':(f==='t'||f==='T'?d.toLocaleTimeString('de-DE',{hour:'2-digit',minute:'2-digit'}):d.toLocaleDateString('de-DE',{day:'2-digit',month:'long',year:'numeric'}))})
+     .replace(/\*\*(.+?)\*\*/g,'<b>$1</b>').replace(/\*(.+?)\*/g,'<i>$1</i>').replace(/_(.+?)_/g,'<i>$1</i>').replace(/`([^`]+)`/g,'<code>$1</code>')
+     .replace(/\[([^\]]+)\]\((https?:[^)\s]+)\)/g,'<a href="$2" target="_blank" rel="noopener" style="color:#7aa2ff">$1</a>');
+  return t.split('\n').map(l=>/^(&gt;&gt;&gt; |&gt; )/.test(l)?'<span class="q">'+l.replace(/^(&gt;&gt;&gt; |&gt; )/,'')+'</span>':l).join('\n');
+}
+function renderResult(r){
+  const tag=r.kind==='public'?'<span class="tag">📣 In Discord gepostet · #'+esc(r.channel)+'</span>'+(r.url?' <a href="'+esc(r.url)+'" target="_blank" rel="noopener" class="hint" style="color:#a879ff">Nachricht öffnen ↗</a>':''):'<span class="tag priv">🔒 Private Antwort (nur hier sichtbar)</span>';
+  let h='<div class="res">'+tag+'<div class="msg">';
+  if(r.content)h+='<div class="content">'+md(r.content)+'</div>';
+  for(const e of r.embeds||[]){
+    const col='#'+((e.color??0xa879ff)>>>0).toString(16).padStart(6,'0');
+    h+='<div class="embed" style="border-left-color:'+col+'">';
+    if(e.author)h+='<div class="au">'+esc(e.author.name)+'</div>';
+    if(e.title)h+='<div class="ti">'+esc(e.title)+'</div>';
+    if(e.description)h+='<div class="de">'+md(e.description)+'</div>';
+    if(e.fields&&e.fields.length)h+='<div class="fields">'+e.fields.map(f=>'<div class="fld'+(f.inline?'':' full')+'"><b>'+esc(f.name)+'</b><div>'+md(f.value)+'</div></div>').join('')+'</div>';
+    if(e.footer)h+='<div class="hint" style="margin-top:8px">'+esc(e.footer.text)+'</div>';
+    h+='</div>';
+  }
+  if((r.links&&r.links.length)||(r.buttons&&r.buttons.length))h+='<div class="links">'+(r.links||[]).map(l=>'<a href="'+esc(l.url)+'" target="_blank" rel="noopener">'+esc(l.label||'Link')+' ↗</a>').join('')+(r.buttons||[]).map(b=>'<span>'+esc(b)+'</span>').join('')+'</div>';
+  return h+'</div></div>';
+}
+
+$('#logout').onclick=async()=>{await fetch('/api/admin/logout',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});location.href='/admin/login?next=/panel'};
+init().catch(err=>{$('#main').innerHTML='<div class="err">❌ '+esc(err.message)+'</div>'});
+</script>
+</body>
+</html>
