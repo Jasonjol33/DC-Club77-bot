@@ -9,7 +9,6 @@ const {
 } = require('discord.js');
 
 const {
-  CLIENT_ID, GUILD_ID,
   LOG_CHANNEL_ID, URLAUB_CHANNEL_ID, TICKET_CHANNEL_ID, EVENT_CHANNEL_ID,
   STAFF_ROLE_IDS = '', BANNER_URL, LOGO_URL,
   DM_ENABLED = 'true',
@@ -21,13 +20,16 @@ const {
 const TOKEN = (process.env.TOKEN || process.env.DISCORD_TOKEN || process.env.BOT_TOKEN || '')
   .trim().replace(/^["']|["']$/g, '');
 
-// IDs: aus Sliplane, sonst der feste Wert hier (ersetze "test" durch die jeweilige ID)
+// IDs: aus Sliplane (Environment), sonst der feste Wert hier
 const CLIENT_ID = process.env.CLIENT_ID || '1564359805123166450';
 const GUILD_ID = process.env.GUILD_ID || '1144579166201725038';
 
+// feedback.js nutzt process.env.TOKEN als Fallback für FEEDBACK_SECRET
+if (TOKEN && !process.env.TOKEN) process.env.TOKEN = TOKEN;
+
 // Pflicht-Variablen früh prüfen, mit klarer Meldung im Log
 const missing = [['TOKEN (oder DISCORD_TOKEN)', TOKEN], ['CLIENT_ID', CLIENT_ID], ['GUILD_ID', GUILD_ID]]
-  .filter(([, v]) => !v || v === 'test').map(([n]) => n);
+  .filter(([, v]) => !v).map(([n]) => n);
 if (missing.length) {
   console.error(`❌ Fehlende Umgebungsvariablen: ${missing.join(', ')}`);
   process.exit(1);
