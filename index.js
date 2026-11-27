@@ -22,7 +22,7 @@ const TOKEN = (process.env.TOKEN || process.env.DISCORD_TOKEN || process.env.BOT
   .trim().replace(/^["']|["']$/g, '');
 
 // Pflicht-Variablen früh prüfen, mit klarer Meldung im Log
-const missing = [['TOKEN (oder DISCORD_TOKEN)', TOKEN], ['1564359805123166450', CLIENT_ID], ['1144579166201725038', GUILD_ID]]
+const missing = [['TOKEN (oder DISCORD_TOKEN)', TOKEN], ['CLIENT_ID', CLIENT_ID], ['GUILD_ID', GUILD_ID]]
   .filter(([, v]) => !v).map(([n]) => n);
 if (missing.length) {
   console.error(`❌ Fehlende Umgebungsvariablen: ${missing.join(', ')}`);
