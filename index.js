@@ -1,39 +1,22 @@
 require('dotenv').config();
 const { setupFeedback } = require('./feedback');
 const { setupPanel } = require('./panel');
+const { renderPoster } = require('./poster');
 const {
-  Client, GatewayIntentBits, EmbedBuilder, SlashCommandBuilder, Routes,
+  Client, GatewayIntentBits, EmbedBuilder, SlashCommandBuilder, REST, Routes,
   PermissionFlagsBits, MessageFlags, ActionRowBuilder, ButtonBuilder, ButtonStyle,
   StringSelectMenuBuilder, ActivityType, Events, ChannelType,
   ModalBuilder, TextInputBuilder, TextInputStyle, AttachmentBuilder,
 } = require('discord.js');
 
 const {
+  TOKEN, CLIENT_ID, GUILD_ID,
   LOG_CHANNEL_ID, URLAUB_CHANNEL_ID, TICKET_CHANNEL_ID, EVENT_CHANNEL_ID,
   STAFF_ROLE_IDS = '', BANNER_URL, LOGO_URL,
   DM_ENABLED = 'true',
   EINNAHMEN_CHANNEL_ID, EINNAHMEN_KEYWORD = 'Gesamt', EINNAHMEN_WAEHRUNG = '$',
   MESSAGE_CONTENT_INTENT = 'false',
 } = process.env;
-
-// Token: akzeptiert TOKEN, DISCORD_TOKEN oder BOT_TOKEN (Anführungszeichen/Leerzeichen werden entfernt)
-const TOKEN = (process.env.TOKEN || process.env.DISCORD_TOKEN || process.env.BOT_TOKEN || '')
-  .trim().replace(/^["']|["']$/g, '');
-
-// IDs: aus Sliplane (Environment), sonst der feste Wert hier
-const CLIENT_ID = process.env.CLIENT_ID || '1564359805123166450';
-const GUILD_ID = process.env.GUILD_ID || '1144579166201725038';
-
-// feedback.js nutzt process.env.TOKEN als Fallback für FEEDBACK_SECRET
-if (TOKEN && !process.env.TOKEN) process.env.TOKEN = TOKEN;
-
-// Pflicht-Variablen früh prüfen, mit klarer Meldung im Log
-const missing = [['TOKEN (oder DISCORD_TOKEN)', TOKEN], ['CLIENT_ID', CLIENT_ID], ['GUILD_ID', GUILD_ID]]
-  .filter(([, v]) => !v).map(([n]) => n);
-if (missing.length) {
-  console.error(`❌ Fehlende Umgebungsvariablen: ${missing.join(', ')}`);
-  process.exit(1);
-}
 
 const STAFF = STAFF_ROLE_IDS.split(',').map((s) => s.trim()).filter(Boolean);
 const SERVER = 'Club 77';
@@ -145,6 +128,8 @@ const commands = [
       .addChoices(...Object.entries(EVENTS).map(([value, ev]) => ({ name: `${ev.emoji} ${ev.label}`, value }))))
     .addStringOption((o) => o.setName('termin').setDescription('Datum/Uhrzeit (z.B. 31.10.2026 20:00)'))
     .addStringOption((o) => o.setName('ort').setDescription('Wo findet das Event statt?'))
+    .addStringOption((o) => o.setName('einlass').setDescription('Einlass-Zeit für das Poster (z.B. ab 22:00 Uhr)').setMaxLength(30))
+    .addStringOption((o) => o.setName('eintritt').setDescription('Eintrittspreis für das Poster (z.B. $10.000 oder Frei)').setMaxLength(30))
     .addRoleOption((o) => o.setName('ping').setDescription('Rolle, die benachrichtigt werden soll'))
     .addStringOption((o) => o.setName('hinweis').setDescription('Eigener Hinweis-Text (ersetzt den Standard-Hinweis)').setMaxLength(1000))
     .addBooleanOption((o) => o.setName('bearbeiten').setDescription('Ja = Titel, Text, Highlights & Hinweis der Vorlage in einem Formular bearbeiten'))
@@ -207,10 +192,6 @@ const client = new Client({
     ...(USE_MESSAGE_CONTENT ? [GatewayIntentBits.MessageContent] : []),
   ],
 });
-
-// Fehler des Clients loggen, statt den Prozess abstürzen zu lassen
-client.on('error', (err) => console.error('Client-Fehler:', err));
-process.on('unhandledRejection', (err) => console.error('Unhandled Rejection:', err));
 
 // Web-Panel (/panel): alle Befehle im Browser ausführen. Die Abhängigkeiten werden erst beim Aufruf gelesen.
 const panelRoute = setupPanel(client, () => ({ commands, handlers, EVENTS, postEvent, DEFAULT_HINWEIS }));
@@ -484,17 +465,62 @@ const pendingEvents = new Map();
 // Baut die Event-Ankündigung und sendet sie (wird von Vorlagen UND eigenem Event genutzt)
 const DEFAULT_HINWEIS = 'Wir freuen uns auf euch – kommt vorbei und bringt gute Laune mit!';
 
-async function postEvent(i, ev, { termin, ort, pingId, hinweis, bild }) {
-  const fields = [F('👔 Veranstalter', `${i.user}`), F('🎟️ Art', `${ev.emoji} ${ev.label}`)];
-  if (termin) fields.push(F('🗓️ Termin', termin, false));
-  if (ort) fields.push(F('📍 Ort', ort, false));
-  if (ev.info.length) fields.push(F('📋 Highlights', ev.info.map((x) => `> ${x}`).join('\n').slice(0, 1024), false));
-  const hinweisText = (hinweis && hinweis.trim()) || DEFAULT_HINWEIS;
-  fields.push(F('💬 Hinweis', hinweisText.split('\n').map((x) => `> ${x}`).join('\n').slice(0, 1024), false));
+async function postEvent(i, ev, { termin, ort, pingId, hinweis, bild, einlass, eintritt }) {
+  // ── Ohne eigenes Bild: Neon-Poster automatisch zeichnen ──
+  if (!bild) {
+    await i.deferReply?.({ flags: MessageFlags.Ephemeral }).catch?.(() => {});
+    const png = renderPoster({
+      title: ev.title || ev.label,
+      termin, einlass, eintritt, ort,
+      highlights: ev.info,
+      hinweis: (hinweis && hinweis.trim()) || DEFAULT_HINWEIS,
+    });
+    const file = new AttachmentBuilder(png, {
+      name: 'event-poster.png',
+      description: `${ev.title || ev.label}${termin ? ` – ${termin}` : ''}${ort ? ` – ${ort}` : ''}`,
+    });
+    const posterPayload = {
+      content: [pingId ? `<@&${pingId}>` : '', ev.desc || ''].filter(Boolean).join('\n') || undefined,
+      files: [file],
+      allowedMentions: pingId ? { roles: [pingId] } : { parse: [] },
+    };
+    const pch = EVENT_CHANNEL_ID ? await i.guild.channels.fetch(EVENT_CHANNEL_ID).catch(() => null) : null;
+    if (pch && pch.isTextBased()) {
+      const msg = await pch.send(posterPayload);
+      await msg.react(ev.emoji).catch(() => {});
+      return i.deferred ? i.editReply(`✅ Event angekündigt – <#${pch.id}>.`) : i.reply(ephemeral(`✅ Event angekündigt – <#${pch.id}>.`));
+    }
+    if (i.deferred && i.channel) {
+      await i.channel.send(posterPayload);
+      return i.editReply('✅ Event angekündigt.');
+    }
+    return i.reply(posterPayload);
+  }
 
-  const e = mk(i, { icon: ev.emoji, title: ev.title, color: ev.color, desc: ev.desc, fields });
-  e.setAuthor({ name: `${SERVER} • Events`, iconURL: logo(i.guild) });
-  e.setThumbnail(null);
+
+  // ── Neues Layout: Beschreibung + Highlights oben, 3 Info-Karten in einer Reihe, Hinweis, großes Bild ──
+  const parts = [];
+  if (ev.desc) parts.push(ev.desc);
+  if (ev.info.length) {
+    parts.push(`**✦  H I G H L I G H T S**\n${ev.info.map((x) => `▸ ${x}`).join('\n')}`);
+  }
+  const description = parts.join('\n\n').slice(0, 4000) || undefined;
+
+  const hinweisText = (hinweis && hinweis.trim()) || DEFAULT_HINWEIS;
+  const fields = [
+    F('🗓️ Wann', termin || 'Folgt in Kürze'),
+    F('📍 Wo', ort || 'Folgt in Kürze'),
+    F('👔 Host', `${i.user}`),
+    F('💬 Hinweis', hinweisText.split('\n').map((x) => `*${x}*`).join('\n').slice(0, 1024), false),
+  ];
+
+  const e = mk(i, { icon: ev.emoji, title: ev.title.toUpperCase(), color: ev.color, desc: description, fields });
+  e.setAuthor({ name: `${SERVER} • ${ev.label}`, iconURL: logo(i.guild) });
+  e.setThumbnail(logo(i.guild) || null);
+  e.setFooter({
+    text: `Veranstaltet von ${i.member?.displayName ?? i.user.username} • ${SERVER}`,
+    iconURL: i.user.displayAvatarURL(),
+  });
 
   const files = [];
   if (bild) {
@@ -704,13 +730,15 @@ const handlers = {
     const ort = i.options.getString('ort');
     const ping = i.options.getRole('ping');
     const hinweis = i.options.getString('hinweis');
+    const einlass = i.options.getString('einlass');
+    const eintritt = i.options.getString('eintritt');
     const bearbeiten = i.options.getBoolean('bearbeiten');
     const att = i.options.getAttachment('bild');
     if (att && !(att.contentType || '').startsWith('image/')) {
       return i.reply(ephemeral('❌ Bitte lade eine Bilddatei hoch (PNG, JPG, GIF oder WEBP).'));
     }
     const bild = att ? { url: att.url, contentType: att.contentType } : null;
-    const base = { termin, ort, pingId: ping?.id ?? null, hinweis, bild };
+    const base = { termin, ort, pingId: ping?.id ?? null, hinweis, bild, einlass, eintritt };
     const tpl = EVENTS[art];
 
     // Formular: eigenes Event ODER Vorlage soll bearbeitet werden (alles vorausgefüllt)
@@ -911,21 +939,15 @@ async function onButton(i) {
 
 // ───────────────────────── Start ─────────────────────────
 client.once(Events.ClientReady, async () => {
-  // client.rest nutzt automatisch das Token vom Login – kein extra setToken nötig.
-  // Fehler hier dürfen den Bot nicht abstürzen lassen.
-  try {
-    await client.rest.put(Routes.applicationGuildCommands(CLIENT_ID, GUILD_ID), {
-      body: commands.map((c) => c.toJSON()),
-    });
-    console.log(`✅ ${commands.length} Befehle registriert.`);
-  } catch (err) {
-    console.error('❌ Command-Registrierung fehlgeschlagen (CLIENT_ID / GUILD_ID / Bot-Einladung prüfen):', err);
-  }
+  const rest = new REST({ version: '10' }).setToken(TOKEN);
+  await rest.put(Routes.applicationGuildCommands(CLIENT_ID, GUILD_ID), {
+    body: commands.map((c) => c.toJSON()),
+  });
   client.user.setPresence({
     activities: [{ name: `${SERVER} Verwaltung`, type: ActivityType.Watching }],
     status: 'online',
   });
-  console.log(`✅ Eingeloggt als ${client.user.tag}`);
+  console.log(`✅ Eingeloggt als ${client.user.tag} – ${commands.length} Befehle registriert.`);
 });
 
 client.on('interactionCreate', async (i) => {
