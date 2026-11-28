@@ -1,7 +1,7 @@
 require('dotenv').config();
 const { setupFeedback } = require('./feedback');
 const { setupPanel } = require('./panel');
-const { renderPoster } = require('./poster');
+const { renderBanner, renderDabei } = require('./poster');
 const {
   Client, GatewayIntentBits, EmbedBuilder, SlashCommandBuilder, REST, Routes,
   PermissionFlagsBits, MessageFlags, ActionRowBuilder, ButtonBuilder, ButtonStyle,
@@ -139,6 +139,7 @@ const commands = [
     .addStringOption((o) => o.setName('termin').setDescription('Datum/Uhrzeit (z.B. 31.10.2026 20:00)'))
     .addStringOption((o) => o.setName('ort').setDescription('Wo findet das Event statt?'))
     .addStringOption((o) => o.setName('einlass').setDescription('Einlass-Zeit für das Poster (z.B. ab 22:00 Uhr)').setMaxLength(30))
+    .addStringOption((o) => o.setName('dresscode').setDescription('Dresscode (z.B. Neonfarben • Clubwear)').setMaxLength(60))
     .addStringOption((o) => o.setName('eintritt').setDescription('Eintrittspreis für das Poster (z.B. $10.000 oder Frei)').setMaxLength(30))
     .addRoleOption((o) => o.setName('ping').setDescription('Rolle, die benachrichtigt werden soll'))
     .addStringOption((o) => o.setName('hinweis').setDescription('Eigener Hinweis-Text (ersetzt den Standard-Hinweis)').setMaxLength(1000))
@@ -475,82 +476,57 @@ const pendingEvents = new Map();
 // Baut die Event-Ankündigung und sendet sie (wird von Vorlagen UND eigenem Event genutzt)
 const DEFAULT_HINWEIS = 'Wir freuen uns auf euch – kommt vorbei und bringt gute Laune mit!';
 
-async function postEvent(i, ev, { termin, ort, pingId, hinweis, bild, einlass, eintritt }) {
-  // ── Ohne eigenes Bild: Neon-Poster automatisch zeichnen ──
-  if (!bild) {
-    await i.deferReply?.({ flags: MessageFlags.Ephemeral }).catch?.(() => {});
-    const png = renderPoster({
-      title: ev.title || ev.label,
-      termin, einlass, eintritt, ort,
-      highlights: ev.info,
-      hinweis: (hinweis && hinweis.trim()) || DEFAULT_HINWEIS,
-    });
-    const file = new AttachmentBuilder(png, {
-      name: 'event-poster.png',
-      description: `${ev.title || ev.label}${termin ? ` – ${termin}` : ''}${ort ? ` – ${ort}` : ''}`,
-    });
-    const posterPayload = {
-      content: [pingId ? `<@&${pingId}>` : '', ev.desc || ''].filter(Boolean).join('\n') || undefined,
-      files: [file],
-      allowedMentions: pingId ? { roles: [pingId] } : { parse: [] },
-    };
-    const pch = EVENT_CHANNEL_ID ? await i.guild.channels.fetch(EVENT_CHANNEL_ID).catch(() => null) : null;
-    if (pch && pch.isTextBased()) {
-      const msg = await pch.send(posterPayload);
-      await msg.react(ev.emoji).catch(() => {});
-      return i.deferred ? i.editReply(`✅ Event angekündigt – <#${pch.id}>.`) : i.reply(ephemeral(`✅ Event angekündigt – <#${pch.id}>.`));
-    }
-    if (i.deferred && i.channel) {
-      await i.channel.send(posterPayload);
-      return i.editReply('✅ Event angekündigt.');
-    }
-    return i.reply(posterPayload);
-  }
+async function postEvent(i, ev, { termin, ort, pingId, hinweis, bild, einlass, eintritt, dresscode }) {
+  await i.deferReply?.({ flags: MessageFlags.Ephemeral }).catch?.(() => {});
 
-
-  // ── Neues Layout: Beschreibung + Highlights oben, 3 Info-Karten in einer Reihe, Hinweis, großes Bild ──
-  const parts = [];
-  if (ev.desc) parts.push(ev.desc);
-  if (ev.info.length) {
-    parts.push(`**✦  H I G H L I G H T S**\n${ev.info.map((x) => `▸ ${x}`).join('\n')}`);
-  }
-  const description = parts.join('\n\n').slice(0, 4000) || undefined;
-
-  const hinweisText = (hinweis && hinweis.trim()) || DEFAULT_HINWEIS;
-  const fields = [
-    F('🗓️ Wann', termin || 'Folgt in Kürze'),
-    F('📍 Wo', ort || 'Folgt in Kürze'),
-    F('👔 Host', `${i.user}`),
-    F('💬 Hinweis', hinweisText.split('\n').map((x) => `*${x}*`).join('\n').slice(0, 1024), false),
-  ];
-
-  const e = mk(i, { icon: ev.emoji, title: ev.title.toUpperCase(), color: ev.color, desc: description, fields });
-  e.setAuthor({ name: `${SERVER} • ${ev.label}`, iconURL: logo(i.guild) });
-  e.setThumbnail(logo(i.guild) || null);
-  e.setFooter({
-    text: `Veranstaltet von ${i.member?.displayName ?? i.user.username} • ${SERVER}`,
-    iconURL: i.user.displayAvatarURL(),
-  });
-
+  const title = (ev.title || ev.label || 'Event').trim();
   const files = [];
+  const color = ev.color ?? C.purple;
+
+  // ── Karte 1: Titel, Text und Banner (eigenes Bild ersetzt das Banner) ──
+  const top = new EmbedBuilder().setColor(color).setTitle(`${ev.emoji}  ${title.toUpperCase()}`.slice(0, 256));
+  if (ev.desc) top.setDescription(ev.desc.slice(0, 4000));
   if (bild) {
-    // Bild neu hochladen, damit es dauerhaft an der Nachricht hängt
     try {
       const res = await fetch(bild.url);
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const ext = (bild.contentType || '').split('/')[1]?.split(';')[0] || 'png';
-      const name = `event-bild.${ext}`;
-      files.push(new AttachmentBuilder(Buffer.from(await res.arrayBuffer()), { name }));
-      e.setImage(`attachment://${name}`);
+      files.push(new AttachmentBuilder(Buffer.from(await res.arrayBuffer()), { name: `event-bild.${ext}` }));
+      top.setImage(`attachment://event-bild.${ext}`);
     } catch (err) {
       console.warn('Event-Bild konnte nicht geladen werden:', err.message);
-      e.setImage(bild.url);
+      top.setImage(bild.url);
     }
+  } else {
+    files.push(new AttachmentBuilder(renderBanner({ title }), { name: 'event-banner.png', description: title }));
+    top.setImage('attachment://event-banner.png');
   }
+
+  // ── Karte 2: Infos, Highlights und „Sei dabei!“ ──
+  const fields = [];
+  if (termin) fields.push(F('🗓️ Termin', `**${termin}**`));
+  if (einlass) fields.push(F('🕙 Einlass', `**${einlass}**`));
+  if (eintritt) fields.push(F('🎟️ Eintritt', `**${eintritt}**`));
+  if (ort) fields.push(F('📍 Ort', `**${ort}**`));
+  if (dresscode) fields.push(F('👔 Dresscode', `**${dresscode}**`));
+  const noEmoji = (t) => String(t).replace(/^[\p{Extended_Pictographic}\uFE0F\u200D\s]+/u, '').trim();
+  const hl = ev.info.map(noEmoji).filter(Boolean);
+  if (hl.length) fields.push(F('⭐ Highlights', hl.map((x) => `✅ ${x}`).join('\n').slice(0, 1024), false));
+  const hin = (hinweis || '').trim();
+  if (hin && hin !== DEFAULT_HINWEIS) {
+    fields.push(F('💬 Hinweis', hin.split('\n').map((x) => `*${x}*`).join('\n').slice(0, 1024), false));
+  }
+
+  files.push(new AttachmentBuilder(renderDabei(), { name: 'event-dabei.png', description: 'Sei dabei!' }));
+  const bottom = new EmbedBuilder().setColor(color)
+    .setImage('attachment://event-dabei.png')
+    .setFooter({ text: `${SERVER} Events • Host: ${i.member?.displayName ?? i.user.username}`, iconURL: logo(i.guild) })
+    .setTimestamp();
+  if (fields.length) bottom.addFields(fields);
 
   const payload = {
     content: pingId ? `<@&${pingId}>` : undefined,
-    embeds: [e],
+    embeds: [top, bottom],
     files,
     allowedMentions: pingId ? { roles: [pingId] } : { parse: [] },
   };
@@ -558,7 +534,12 @@ async function postEvent(i, ev, { termin, ort, pingId, hinweis, bild, einlass, e
   if (ch && ch.isTextBased()) {
     const msg = await ch.send(payload);
     await msg.react(ev.emoji).catch(() => {});
-    return i.reply(ephemeral(`✅ Event angekündigt – <#${ch.id}>.`));
+    const ok = `✅ Event angekündigt – <#${ch.id}>.`;
+    return i.deferred ? i.editReply(ok) : i.reply(ephemeral(ok));
+  }
+  if (i.deferred && i.channel) {
+    await i.channel.send(payload);
+    return i.editReply('✅ Event angekündigt.');
   }
   return i.reply(payload);
 }
@@ -742,13 +723,14 @@ const handlers = {
     const hinweis = i.options.getString('hinweis');
     const einlass = i.options.getString('einlass');
     const eintritt = i.options.getString('eintritt');
+    const dresscode = i.options.getString('dresscode');
     const bearbeiten = i.options.getBoolean('bearbeiten');
     const att = i.options.getAttachment('bild');
     if (att && !(att.contentType || '').startsWith('image/')) {
       return i.reply(ephemeral('❌ Bitte lade eine Bilddatei hoch (PNG, JPG, GIF oder WEBP).'));
     }
     const bild = att ? { url: att.url, contentType: att.contentType } : null;
-    const base = { termin, ort, pingId: ping?.id ?? null, hinweis, bild, einlass, eintritt };
+    const base = { termin, ort, pingId: ping?.id ?? null, hinweis, bild, einlass, eintritt, dresscode };
     const tpl = EVENTS[art];
 
     // Formular: eigenes Event ODER Vorlage soll bearbeitet werden (alles vorausgefüllt)

@@ -377,4 +377,108 @@ function renderPoster(d) {
   return canvas.toBuffer('image/png');
 }
 
-module.exports = { renderPoster };
+
+// ───────────────────────── Banner für die Embed-Ansicht ─────────────────────────
+function bannerBg(ctx, w, h, seed) {
+  const r = rng(seed);
+  const bg = ctx.createLinearGradient(0, 0, 0, h);
+  bg.addColorStop(0, '#05010c'); bg.addColorStop(1, '#12031f');
+  ctx.fillStyle = bg; ctx.fillRect(0, 0, w, h);
+  ctx.save();
+  ctx.globalCompositeOperation = 'lighter';
+  const cols = [[255, 43, 214], [155, 89, 255], [57, 255, 20], [0, 200, 255]];
+  for (let n = 0; n < 34; n++) {
+    const left = n % 2 === 0;
+    const x = left ? r() * 330 : w - r() * 330;
+    const y = 90 + r() * (h - 220);
+    const rad = 70 + r() * 150;
+    const c = cols[left ? (r() < 0.7 ? 0 : 1) : (r() < 0.55 ? 2 : r() < 0.5 ? 3 : 0)];
+    const g = ctx.createRadialGradient(x, y, 0, x, y, rad);
+    g.addColorStop(0, `rgba(${c[0]},${c[1]},${c[2]},0.30)`);
+    g.addColorStop(1, `rgba(${c[0]},${c[1]},${c[2]},0)`);
+    ctx.fillStyle = g; ctx.fillRect(x - rad, y - rad, rad * 2, rad * 2);
+  }
+  for (let n = 0; n < 22; n++) {
+    const ang = -Math.PI * (0.04 + r() * 0.92);
+    const len = 500 + r() * 500;
+    const c = r() < 0.45 ? '57,255,20' : r() < 0.5 ? '255,43,214' : '90,170,255';
+    ctx.strokeStyle = `rgba(${c},0.55)`; ctx.lineWidth = 1.5 + r() * 2;
+    ctx.shadowColor = `rgb(${c})`; ctx.shadowBlur = 10;
+    ctx.beginPath(); ctx.moveTo(w / 2 + (r() - 0.5) * 200, h * 0.62);
+    ctx.lineTo(w / 2 + Math.cos(ang) * len, h * 0.62 + Math.sin(ang) * len); ctx.stroke();
+  }
+  ctx.restore();
+  // Menge
+  ctx.save(); ctx.fillStyle = '#04010a'; ctx.strokeStyle = '#04010a'; ctx.lineCap = 'round';
+  for (let row = 0; row < 3; row++) {
+    const baseY = h - 62 + row * 18;
+    for (let x = -20; x < w + 40; x += 30 + r() * 20) {
+      const hy = baseY - 20 - r() * 26 + row * 5;
+      ctx.beginPath(); ctx.arc(x, hy, 14 + r() * 4, 0, Math.PI * 2); ctx.fill();
+      ctx.fillRect(x - 22, hy + 10, 44, 200);
+      if (r() < 0.5) {
+        const dir = r() < 0.5 ? -1 : 1; ctx.lineWidth = 9;
+        ctx.beginPath(); ctx.moveTo(x + dir * 14, hy + 20);
+        ctx.lineTo(x + dir * (26 + r() * 10), hy - 22 - r() * 24); ctx.stroke();
+      }
+    }
+  }
+  ctx.restore();
+}
+
+/** Titel-Banner (Logo + Neon-Titel) für den oberen Teil der Ankündigung */
+function renderBanner(d) {
+  const w = 1200; const h = 560;
+  const canvas = createCanvas(w, h);
+  const ctx = canvas.getContext('2d');
+  const title = strip(d.title) || 'EVENT';
+  bannerBg(ctx, w, h, d.seed || [...title].reduce((a, c) => a + c.charCodeAt(0), 11));
+
+  ctx.save(); ctx.translate(w / 2, 100); ctx.scale(0.72, 0.72); logo(ctx, 0, 0); ctx.restore();
+
+  const words = title.toUpperCase().split(' ').filter(Boolean);
+  let lines;
+  if (words.length <= 1) lines = [words[0]];
+  else {
+    let best = 1; let diff = Infinity;
+    for (let k = 1; k < words.length; k++) {
+      const a = words.slice(0, k).join(' ').length; const b = words.slice(k).join(' ').length;
+      if (Math.abs(a - b) < diff) { diff = Math.abs(a - b); best = k; }
+    }
+    lines = [words.slice(0, best).join(' '), words.slice(best).join(' ')];
+  }
+  const maxW = 980;
+  const size = Math.min(...lines.map((l) => fit(ctx, l, 'PAnton', lines.length === 1 ? 290 : 160, maxW, 50)));
+  const cols = [PINK, GREEN];
+  if (lines.length === 1) neonOutline(ctx, lines[0], w / 2, 205 + size * 0.74, size, PINK);
+  else lines.forEach((l, n) => neonOutline(ctx, l, w / 2, 200 + size * 0.74 + n * size * 0.98, size, cols[n]));
+  return canvas.toBuffer('image/png');
+}
+
+/** „Sei dabei!“-Banner für den unteren Teil */
+function renderDabei() {
+  const w = 1200; const h = 170;
+  const canvas = createCanvas(w, h);
+  const ctx = canvas.getContext('2d');
+  ctx.fillStyle = '#07010f'; ctx.fillRect(0, 0, w, h);
+  const stripes = [[PINK, 40], [PURPLE, 90], [BLUE, 140], [PINK, 190]];
+  ctx.save(); ctx.globalAlpha = 0.9;
+  stripes.forEach(([c, off], n) => {
+    ctx.fillStyle = c; ctx.shadowColor = c; ctx.shadowBlur = 18;
+    ctx.beginPath(); ctx.moveTo(off, h); ctx.lineTo(off + 26, h); ctx.lineTo(off + 26 + 120, 0); ctx.lineTo(off + 120, 0); ctx.closePath(); ctx.fill();
+    const o2 = w - off - 150;
+    ctx.fillStyle = n % 2 ? GREEN : c; ctx.shadowColor = n % 2 ? GREEN : c;
+    ctx.beginPath(); ctx.moveTo(o2, h); ctx.lineTo(o2 + 26, h); ctx.lineTo(o2 + 26 + 120, 0); ctx.lineTo(o2 + 120, 0); ctx.closePath(); ctx.fill();
+  });
+  ctx.restore();
+  ctx.save(); ctx.translate(w / 2, 112); ctx.rotate(-0.05);
+  ctx.font = '96px PMontBlackItalic'; ctx.textAlign = 'center';
+  const g = ctx.createLinearGradient(-260, 0, 260, 0);
+  g.addColorStop(0, PINK); g.addColorStop(0.55, '#e9a8ff'); g.addColorStop(1, GREEN);
+  ctx.shadowColor = PINK; ctx.shadowBlur = 26; ctx.fillStyle = g; ctx.fillText('Sei dabei!', 0, 0);
+  ctx.shadowBlur = 8; ctx.fillText('Sei dabei!', 0, 0);
+  ctx.restore();
+  return canvas.toBuffer('image/png');
+}
+
+module.exports = { renderPoster, renderBanner, renderDabei };
