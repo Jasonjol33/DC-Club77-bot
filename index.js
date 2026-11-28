@@ -10,13 +10,23 @@ const {
 } = require('discord.js');
 
 const {
-  TOKEN, CLIENT_ID, GUILD_ID,
+  TOKEN: TOKEN_ENV, CLIENT_ID, GUILD_ID,
   LOG_CHANNEL_ID, URLAUB_CHANNEL_ID, TICKET_CHANNEL_ID, EVENT_CHANNEL_ID,
   STAFF_ROLE_IDS = '', BANNER_URL, LOGO_URL,
   DM_ENABLED = 'true',
   EINNAHMEN_CHANNEL_ID, EINNAHMEN_KEYWORD = 'Gesamt', EINNAHMEN_WAEHRUNG = '$',
   MESSAGE_CONTENT_INTENT = 'false',
 } = process.env;
+
+// Token auch unter DISCORD_TOKEN / BOT_TOKEN akzeptieren und fehlende Variablen klar melden
+const TOKEN = TOKEN_ENV || process.env.DISCORD_TOKEN || process.env.BOT_TOKEN;
+{
+  const missing = [['TOKEN', TOKEN], ['CLIENT_ID', CLIENT_ID], ['GUILD_ID', GUILD_ID]].filter(([, v]) => !v).map(([k]) => k);
+  if (missing.length) {
+    console.error(`❌ Diese Umgebungsvariablen fehlen oder sind leer: ${missing.join(', ')} – bitte im Hosting eintragen und neu starten.`);
+    process.exit(1);
+  }
+}
 
 const STAFF = STAFF_ROLE_IDS.split(',').map((s) => s.trim()).filter(Boolean);
 const SERVER = 'Club 77';
