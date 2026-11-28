@@ -6,7 +6,7 @@ COPY package.json ./
 RUN npm install --omit=dev && npm cache clean --force
 
 COPY index.js ./
-COPY feedback.js ./
+COPY feedback.js poster.js ./
 COPY panel.js panel.html ./
 
 ENV NODE_ENV=production
