@@ -1,6 +1,6 @@
 // Zeichnet das Event-Poster (Neon-Stil) als PNG – komplett im Bot, ohne externe Bilder.
 const path = require('path');
-const { createCanvas, GlobalFonts } = require('@napi-rs/canvas');
+const { createCanvas, loadImage, GlobalFonts } = require('@napi-rs/canvas');
 
 const W = 1024;
 const H = 1536;
@@ -456,29 +456,78 @@ function renderBanner(d) {
 }
 
 /** „Sei dabei!“-Banner für den unteren Teil */
-function renderDabei() {
+function renderDabei(colors) {
+  const [c1, c2] = colors && colors.length >= 2 ? colors : [PINK, GREEN];
   const w = 1200; const h = 170;
   const canvas = createCanvas(w, h);
   const ctx = canvas.getContext('2d');
   ctx.fillStyle = '#07010f'; ctx.fillRect(0, 0, w, h);
-  const stripes = [[PINK, 40], [PURPLE, 90], [BLUE, 140], [PINK, 190]];
+  const stripes = [[c1, 40], [c2, 90], [c1, 140], [c2, 190]];
   ctx.save(); ctx.globalAlpha = 0.9;
   stripes.forEach(([c, off], n) => {
     ctx.fillStyle = c; ctx.shadowColor = c; ctx.shadowBlur = 18;
     ctx.beginPath(); ctx.moveTo(off, h); ctx.lineTo(off + 26, h); ctx.lineTo(off + 26 + 120, 0); ctx.lineTo(off + 120, 0); ctx.closePath(); ctx.fill();
     const o2 = w - off - 150;
-    ctx.fillStyle = n % 2 ? GREEN : c; ctx.shadowColor = n % 2 ? GREEN : c;
+    ctx.fillStyle = n % 2 ? c1 : c2; ctx.shadowColor = n % 2 ? c1 : c2;
     ctx.beginPath(); ctx.moveTo(o2, h); ctx.lineTo(o2 + 26, h); ctx.lineTo(o2 + 26 + 120, 0); ctx.lineTo(o2 + 120, 0); ctx.closePath(); ctx.fill();
   });
   ctx.restore();
   ctx.save(); ctx.translate(w / 2, 112); ctx.rotate(-0.05);
   ctx.font = '96px PMontBlackItalic'; ctx.textAlign = 'center';
   const g = ctx.createLinearGradient(-260, 0, 260, 0);
-  g.addColorStop(0, PINK); g.addColorStop(0.55, '#e9a8ff'); g.addColorStop(1, GREEN);
-  ctx.shadowColor = PINK; ctx.shadowBlur = 26; ctx.fillStyle = g; ctx.fillText('Sei dabei!', 0, 0);
+  g.addColorStop(0, c1); g.addColorStop(0.5, '#ffffff'); g.addColorStop(1, c2);
+  ctx.shadowColor = c1; ctx.shadowBlur = 26; ctx.fillStyle = g; ctx.fillText('Sei dabei!', 0, 0);
   ctx.shadowBlur = 8; ctx.fillText('Sei dabei!', 0, 0);
   ctx.restore();
   return canvas.toBuffer('image/png');
 }
 
-module.exports = { renderPoster, renderBanner, renderDabei };
+// ───────────────────────── Farben aus einem Bild holen ─────────────────────────
+function hsv2hex(h, s, v) {
+  const f = (n) => { const k = (n + h / 60) % 6; return v - v * s * Math.max(0, Math.min(k, 4 - k, 1)); };
+  return `#${[f(5), f(3), f(1)].map((x) => Math.round(x * 255).toString(16).padStart(2, '0')).join('')}`;
+}
+
+/** Liefert zwei kräftige Neon-Akzentfarben ['#rrggbb', '#rrggbb'] aus einem Bild (Buffer) */
+async function extractPalette(buffer) {
+  try {
+    const img = await loadImage(buffer);
+    const S = 64;
+    const cv = createCanvas(S, S);
+    const cx = cv.getContext('2d');
+    cx.drawImage(img, 0, 0, S, S);
+    const { data } = cx.getImageData(0, 0, S, S);
+    const BINS = 24;
+    const bins = Array.from({ length: BINS }, () => ({ score: 0, s: 0, v: 0 }));
+    for (let p = 0; p < data.length; p += 4) {
+      const r = data[p] / 255; const g = data[p + 1] / 255; const b = data[p + 2] / 255;
+      const max = Math.max(r, g, b); const min = Math.min(r, g, b);
+      const v = max; const d = max - min; const sat = max ? d / max : 0;
+      if (v < 0.25 || sat < 0.3) continue; // zu dunkel oder grau
+      let h = 0;
+      if (d) {
+        if (max === r) h = ((g - b) / d) % 6; else if (max === g) h = (b - r) / d + 2; else h = (r - g) / d + 4;
+        h *= 60; if (h < 0) h += 360;
+      }
+      const bi = Math.floor(h / (360 / BINS)) % BINS;
+      const w = sat * v;
+      const bin = bins[bi];
+      bin.score += w; bin.s += sat * w; bin.v += v * w;
+      bin.h = (bin.h || 0) + h * w;
+    }
+    const ranked = bins.map((b, i) => ({ ...b, i })).filter((b) => b.score > 0).sort((a, b) => b.score - a.score);
+    if (!ranked.length) return null;
+    const mk = (b) => hsv2hex(b.h / b.score, Math.max(0.65, b.s / b.score), Math.max(0.9, b.v / b.score));
+    const first = ranked[0];
+    const dist = (a, b) => { const d = Math.abs(a - b); return Math.min(d, BINS - d); };
+    const second = ranked.find((b) => dist(b.i, first.i) >= 3 && b.score > first.score * 0.12);
+    const c1 = mk(first);
+    const c2 = second ? mk(second) : hsv2hex(((first.h / first.score) + 50) % 360, 0.75, 1);
+    return [c1, c2];
+  } catch (err) {
+    console.warn('Farben konnten nicht aus dem Bild gelesen werden:', err.message);
+    return null;
+  }
+}
+
+module.exports = { renderPoster, renderBanner, renderDabei, extractPalette };

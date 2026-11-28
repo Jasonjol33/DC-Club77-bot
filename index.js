@@ -1,7 +1,7 @@
 require('dotenv').config();
 const { setupFeedback } = require('./feedback');
 const { setupPanel } = require('./panel');
-const { renderBanner, renderDabei } = require('./poster');
+const { renderBanner, renderDabei, extractPalette } = require('./poster');
 const {
   Client, GatewayIntentBits, EmbedBuilder, SlashCommandBuilder, REST, Routes,
   PermissionFlagsBits, MessageFlags, ActionRowBuilder, ButtonBuilder, ButtonStyle,
@@ -481,17 +481,19 @@ async function postEvent(i, ev, { termin, ort, pingId, hinweis, bild, einlass, e
 
   const title = (ev.title || ev.label || 'Event').trim();
   const files = [];
-  const color = ev.color ?? C.purple;
+  let palette = null; // Farben aus dem hochgeladenen Bild
 
   // ── Karte 1: Titel, Text und Banner (eigenes Bild ersetzt das Banner) ──
-  const top = new EmbedBuilder().setColor(color).setTitle(`${ev.emoji}  ${title.toUpperCase()}`.slice(0, 256));
+  const top = new EmbedBuilder().setColor(ev.color ?? C.purple).setTitle(`${ev.emoji}  ${title.toUpperCase()}`.slice(0, 256));
   if (ev.desc) top.setDescription(ev.desc.slice(0, 4000));
   if (bild) {
     try {
       const res = await fetch(bild.url);
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const ext = (bild.contentType || '').split('/')[1]?.split(';')[0] || 'png';
-      files.push(new AttachmentBuilder(Buffer.from(await res.arrayBuffer()), { name: `event-bild.${ext}` }));
+      const buf = Buffer.from(await res.arrayBuffer());
+      palette = await extractPalette(buf);
+      files.push(new AttachmentBuilder(buf, { name: `event-bild.${ext}` }));
       top.setImage(`attachment://event-bild.${ext}`);
     } catch (err) {
       console.warn('Event-Bild konnte nicht geladen werden:', err.message);
@@ -501,6 +503,10 @@ async function postEvent(i, ev, { termin, ort, pingId, hinweis, bild, einlass, e
     files.push(new AttachmentBuilder(renderBanner({ title }), { name: 'event-banner.png', description: title }));
     top.setImage('attachment://event-banner.png');
   }
+
+  // Farbe der Karten: aus dem Bild, sonst die Farbe der Vorlage
+  const color = palette ? parseInt(palette[0].slice(1), 16) : (ev.color ?? C.purple);
+  top.setColor(color);
 
   // ── Karte 2: Infos, Highlights und „Sei dabei!“ ──
   const fields = [];
@@ -517,7 +523,7 @@ async function postEvent(i, ev, { termin, ort, pingId, hinweis, bild, einlass, e
     fields.push(F('💬 Hinweis', hin.split('\n').map((x) => `*${x}*`).join('\n').slice(0, 1024), false));
   }
 
-  files.push(new AttachmentBuilder(renderDabei(), { name: 'event-dabei.png', description: 'Sei dabei!' }));
+  files.push(new AttachmentBuilder(renderDabei(palette), { name: 'event-dabei.png', description: 'Sei dabei!' }));
   const bottom = new EmbedBuilder().setColor(color)
     .setImage('attachment://event-dabei.png')
     .setFooter({ text: `${SERVER} Events • Host: ${i.member?.displayName ?? i.user.username}`, iconURL: logo(i.guild) })
